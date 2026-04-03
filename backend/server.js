@@ -12,13 +12,12 @@ const PORT = process.env.PORT || 5000;
 const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
-    user: process.env.EMAIL_USER, // ✅ ENV
-    pass: process.env.EMAIL_PASS  // ✅ ENV
+    user: process.env.EMAIL_USER,
+    pass: process.env.EMAIL_PASS
   }
 });
 
-// اختبار الاتصال بالإيميل عند تشغيل السيرفر
-transporter.verify(function (error, success) {
+transporter.verify(function (error) {
   if (error) {
     console.log('❌ Email config error:', error);
   } else {
@@ -26,14 +25,24 @@ transporter.verify(function (error, success) {
   }
 });
 
-// ─── Middleware ───────────────────────────────────────────────
+// ─── CORS (Production Ready 🔥) ───────────────────────────────
+const allowedOrigins = [
+  'http://localhost:3000',
+  process.env.FRONTEND_URL // مهم
+].filter(Boolean);
 
-// ✅ CORS PRODUCTION READY
 app.use(cors({
-  origin: [
-    'http://localhost:3000',
-    process.env.FRONTEND_URL // ✅ Vercel URL
-  ].filter(Boolean),
+  origin: function (origin, callback) {
+    // السماح للـ Postman أو requests بدون origin
+    if (!origin) return callback(null, true);
+
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    } else {
+      console.log('❌ Blocked by CORS:', origin);
+      return callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true
 }));
 
@@ -77,11 +86,13 @@ function requireAdmin(req, res, next) {
 // ─── Auth ─────────────────────────────────────────────────────
 app.post('/api/admin/login', (req, res) => {
   const { username, password } = req.body;
+
   if (username === ADMIN_CREDENTIALS.username && password === ADMIN_CREDENTIALS.password) {
     const token = uuidv4();
     adminSessions.add(token);
     return res.json({ success: true, token });
   }
+
   res.status(401).json({ error: 'Invalid credentials' });
 });
 
@@ -93,35 +104,43 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
 
 // ─── Requests ─────────────────────────────────────────────────
 app.post('/api/requests', (req, res) => {
-  const { formData, lang } = req.body;
+  try {
+    const { formData, lang } = req.body;
 
-  if (!formData || !formData.name) {
-    return res.status(400).json({ error: 'Name is required' });
+    if (!formData || !formData.name) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+
+    const db = readDB();
+
+    const newRequest = {
+      id: uuidv4(),
+      lang: lang || 'en',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      formData,
+      cvResult: null,
+      adminNotes: ''
+    };
+
+    db.requests.push(newRequest);
+    writeDB(db);
+
+    res.status(201).json({ success: true, request: newRequest });
+
+  } catch (err) {
+    console.error('❌ Request error:', err);
+    res.status(500).json({ error: 'Server error' });
   }
-
-  const db = readDB();
-
-  const newRequest = {
-    id: uuidv4(),
-    lang: lang || 'en',
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    formData,
-    cvResult: null,
-    adminNotes: ''
-  };
-
-  db.requests.push(newRequest);
-  writeDB(db);
-
-  res.status(201).json({ success: true, request: newRequest });
 });
 
 app.get('/api/requests/:id', (req, res) => {
   const db = readDB();
   const request = db.requests.find(r => r.id === req.params.id);
+
   if (!request) return res.status(404).json({ error: 'Not found' });
+
   res.json(request);
 });
 
@@ -162,7 +181,7 @@ app.patch('/api/admin/requests/:id/cv', requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
-// ✅ إرسال الإيميل (Production Ready)
+// ─── Email ────────────────────────────────────────────────────
 app.post('/api/admin/requests/:id/send-email', requireAdmin, async (req, res) => {
   const db = readDB();
   const request = db.requests.find(r => r.id === req.params.id);
@@ -209,6 +228,7 @@ app.delete('/api/admin/requests/:id', requireAdmin, (req, res) => {
 // ─── Stats ────────────────────────────────────────────────────
 app.get('/api/admin/stats', requireAdmin, (req, res) => {
   const db = readDB();
+
   res.json({
     total: db.requests.length,
     pending: db.requests.filter(r => r.status === 'pending').length,
