@@ -28,23 +28,25 @@ transporter.verify(function (error) {
 // ─── CORS (Production Ready 🔥) ───────────────────────────────
 const allowedOrigins = [
   'http://localhost:3000',
-  process.env.FRONTEND_URL // مهم
+  process.env.FRONTEND_URL,
+  'https://smart-cv-builder-1.onrender.com'
 ].filter(Boolean);
 
 app.use(cors({
   origin: function (origin, callback) {
-    // السماح للـ Postman أو requests بدون origin
     if (!origin) return callback(null, true);
 
     if (allowedOrigins.includes(origin)) {
       return callback(null, true);
-    } else {
-      console.log('❌ Blocked by CORS:', origin);
-      return callback(new Error('Not allowed by CORS'));
     }
+
+    console.log('❌ Blocked by CORS:', origin);
+    return callback(null, false);
   },
   credentials: true
 }));
+
+app.options('*', cors());
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -54,32 +56,44 @@ const DB_PATH = path.join(__dirname, 'data', 'db.json');
 function readDB() {
   try {
     if (!fs.existsSync(DB_PATH)) {
+      fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
       fs.writeFileSync(DB_PATH, JSON.stringify({ requests: [] }, null, 2));
     }
     return JSON.parse(fs.readFileSync(DB_PATH, 'utf-8'));
-  } catch {
+  } catch (err) {
+    console.error('❌ DB read error:', err);
     return { requests: [] };
   }
 }
 
 function writeDB(data) {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+  } catch (err) {
+    console.error('❌ DB write error:', err);
+  }
 }
 
-// ─── Admin ───────────────────────────────────────────────────
+// ─── Admin (ENV ONLY 🔐) ──────────────────────────────────────
+if (!process.env.ADMIN_USER || !process.env.ADMIN_PASS) {
+  console.error('❌ ADMIN ENV VARIABLES NOT SET!');
+}
+
 const ADMIN_CREDENTIALS = {
-  username: process.env.ADMIN_USER || 'admin',
-  password: process.env.ADMIN_PASS || 'admin123'
+  username: process.env.ADMIN_USER,
+  password: process.env.ADMIN_PASS
 };
 
 let adminSessions = new Set();
 
 function requireAdmin(req, res, next) {
   const token = req.headers['x-admin-token'];
+
   if (!token || !adminSessions.has(token)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
+
   next();
 }
 
@@ -87,7 +101,14 @@ function requireAdmin(req, res, next) {
 app.post('/api/admin/login', (req, res) => {
   const { username, password } = req.body;
 
-  if (username === ADMIN_CREDENTIALS.username && password === ADMIN_CREDENTIALS.password) {
+  if (!ADMIN_CREDENTIALS.username || !ADMIN_CREDENTIALS.password) {
+    return res.status(500).json({ error: 'Admin not configured' });
+  }
+
+  if (
+    username === ADMIN_CREDENTIALS.username &&
+    password === ADMIN_CREDENTIALS.password
+  ) {
     const token = uuidv4();
     adminSessions.add(token);
     return res.json({ success: true, token });
@@ -105,6 +126,8 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
 // ─── Requests ─────────────────────────────────────────────────
 app.post('/api/requests', (req, res) => {
   try {
+    console.log('📩 Incoming request:', req.body);
+
     const { formData, lang } = req.body;
 
     if (!formData || !formData.name) {
@@ -127,6 +150,8 @@ app.post('/api/requests', (req, res) => {
     db.requests.push(newRequest);
     writeDB(db);
 
+    console.log('✅ Request saved:', newRequest.id);
+
     res.status(201).json({ success: true, request: newRequest });
 
   } catch (err) {
@@ -136,12 +161,17 @@ app.post('/api/requests', (req, res) => {
 });
 
 app.get('/api/requests/:id', (req, res) => {
-  const db = readDB();
-  const request = db.requests.find(r => r.id === req.params.id);
+  try {
+    const db = readDB();
+    const request = db.requests.find(r => r.id === req.params.id);
 
-  if (!request) return res.status(404).json({ error: 'Not found' });
+    if (!request) return res.status(404).json({ error: 'Not found' });
 
-  res.json(request);
+    res.json(request);
+  } catch (err) {
+    console.error('❌ Get request error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
 });
 
 // ─── Admin Routes ─────────────────────────────────────────────
@@ -166,7 +196,7 @@ app.patch('/api/admin/requests/:id/status', requireAdmin, (req, res) => {
 });
 
 app.patch('/api/admin/requests/:id/cv', requireAdmin, (req, res) => {
-  const { cvResult } = req.body;
+  const { cvResult, adminNotes } = req.body;
 
   const db = readDB();
   const reqItem = db.requests.find(r => r.id === req.params.id);
@@ -174,6 +204,7 @@ app.patch('/api/admin/requests/:id/cv', requireAdmin, (req, res) => {
   if (!reqItem) return res.status(404).json({ error: 'Not found' });
 
   reqItem.cvResult = cvResult;
+  reqItem.adminNotes = adminNotes || '';
   reqItem.status = 'generated';
   reqItem.updatedAt = new Date().toISOString();
 
