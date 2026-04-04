@@ -1,56 +1,45 @@
 ﻿import axios from 'axios';
 
-// ─── BASE URL (Production Safe) ───────────────────────────────
-const getBaseURL = () => {
-  const envUrl = process.env.REACT_APP_API_URL;
+// ─── BASE URL (FIXED FINAL) ───────────────────────────────
+const BASE_URL = process.env.REACT_APP_API_URL
+  ? process.env.REACT_APP_API_URL
+  : 'http://localhost:5000';
 
-  if (envUrl) {
-    // نشيل / في النهاية إذا موجودة
-    const cleanUrl = envUrl.replace(/\/+$/, '');
-    return `${cleanUrl}/api`;
-  }
-
-  return 'http://localhost:5000/api';
-};
-
+// مهم: نضيف /api مرة واحدة فقط
 const api = axios.create({
-  baseURL: getBaseURL(),
+  baseURL: `${BASE_URL}/api`,
   timeout: 15000,
 });
 
-// ─── REQUEST INTERCEPTOR ──────────────────────────────────────
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('adminToken');
+// ─── REQUEST INTERCEPTOR ──────────────────────────────────
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('adminToken');
 
-    if (token) {
-      config.headers['x-admin-token'] = token;
-    }
+  if (token) {
+    config.headers['x-admin-token'] = token;
+  }
 
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+  return config;
+});
 
-// ─── RESPONSE INTERCEPTOR (احترافي 🔥) ─────────────────────────
+// ─── RESPONSE INTERCEPTOR ─────────────────────────────────
 api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    console.error('❌ API Error:', error?.response || error.message);
+  (res) => res,
+  (err) => {
+    console.error('❌ API ERROR:', err?.response || err.message);
 
-    // إذا Unauthorized → نعمل logout تلقائي
-    if (error.response?.status === 401) {
+    if (err.response?.status === 401) {
       localStorage.removeItem('adminToken');
       window.location.href = '/admin/login';
     }
 
-    return Promise.reject(error);
+    return Promise.reject(err);
   }
 );
 
 export default api;
 
-// ─── Requests API ─────────────────────────────────────────────
+// ─── Requests API ─────────────────────────────────────────
 export const requestsAPI = {
   create: (formData, lang) =>
     api.post('/requests', { formData, lang }),
@@ -59,7 +48,7 @@ export const requestsAPI = {
     api.get(`/requests/${id}`),
 };
 
-// ─── Admin API ────────────────────────────────────────────────
+// ─── Admin API ────────────────────────────────────────────
 export const adminAPI = {
   login: (username, password) =>
     api.post('/admin/login', { username, password }),
