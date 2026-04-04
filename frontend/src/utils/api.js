@@ -1,7 +1,12 @@
-import axios from 'axios';
+﻿import axios from 'axios';
+
+// ✅ FIXED: always ensure /api is included correctly
+const BASE_URL = process.env.REACT_APP_API_URL
+  ? `${process.env.REACT_APP_API_URL}/api`
+  : 'http://localhost:5000/api';
 
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:5000/api',
+  baseURL: BASE_URL,
   timeout: 10000,
 });
 
