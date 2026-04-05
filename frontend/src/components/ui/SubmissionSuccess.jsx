@@ -1,9 +1,9 @@
-import React from 'react';
+﻿import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 // Replace with actual WhatsApp number (international format, no + or spaces)
-const WHATSAPP_NUMBER = '9647501234567';
+const WHATSAPP_NUMBER = '963982082317';
 
 export function buildWhatsAppLink(name) {
   const msg = encodeURIComponent(
